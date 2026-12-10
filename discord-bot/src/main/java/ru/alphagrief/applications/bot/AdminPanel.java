@@ -44,10 +44,10 @@ public final class AdminPanel extends ListenerAdapter {
         if (!e.getComponentId().equals("aa:role")) return;
         if (!allowed(e.getMember())) { e.reply("Недостаточно прав.").setEphemeral(true).queue(); return; }
         Role role = e.getMentions().getRoles().get(0);
-        TextInput group = TextInput.create("group", TextInputStyle.SHORT)
+        TextInput group = TextInput.create("group", "Группа LuckPerms", TextInputStyle.SHORT)
                 .setPlaceholder("Например: helper").setMinLength(1).setMaxLength(64).setRequired(true).build();
         Modal modal = Modal.create("aa:map:" + role.getId(), "Группа LuckPerms для " + role.getName())
-                .addActionRows(ActionRow.of(group)).build();
+                .addComponents(ActionRow.of(group)).build();
         e.replyModal(modal).queue();
     }
     @Override public void onModalInteraction(ModalInteractionEvent e) {
