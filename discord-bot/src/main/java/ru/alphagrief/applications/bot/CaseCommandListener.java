@@ -31,7 +31,7 @@ public final class CaseCommandListener extends ListenerAdapter {
  private void generateLink(SlashCommandInteractionEvent e)throws Exception{
   if(!staff(e.getMember())){e.reply("Недостаточно прав.").setEphemeral(true).queue();return;}
   String target=Objects.requireNonNull(e.getOption("target")).getAsUser().getId();
-  String code=Long.toString(java.security.ThreadLocalRandom.current().nextLong(100000,999999));
+  String code=Long.toString(java.util.concurrent.ThreadLocalRandom.current().nextLong(100000,999999));
   db.createLinkCode(code,target,System.currentTimeMillis()/1000+600);
   e.getJDA().retrieveUserById(target).queue(user->user.openPrivateChannel().queue(ch->ch.sendMessage("Для подтверждения Minecraft-аккаунта зайди на сервер и введи /aalink "+code+". Код действует 10 минут.").queue(),err->e.getHook().sendMessage("Не удалось отправить ЛС пользователю.").setEphemeral(true).queue()));
   e.reply("Код создан и отправляется пользователю в ЛС.").setEphemeral(true).queue();
