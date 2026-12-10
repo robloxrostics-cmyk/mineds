@@ -16,6 +16,9 @@ public final class CaseCommandListener extends ListenerAdapter {
   try{
    switch(e.getName()){
     case "aaapply" -> apply(e);
+    case "aagenerate-link" -> generateLink(e);
+    case "aaapprove" -> decideApplication(e,true);
+    case "aareject" -> decideApplication(e,false);
     case "aacomplaint" -> complaint(e);
     case "aastaffaction" -> staffAction(e);
     case "aaappeal" -> appeal(e);
@@ -23,6 +26,23 @@ public final class CaseCommandListener extends ListenerAdapter {
     default -> { }
    }
   }catch(Exception ex){if(e.isAcknowledged())e.getHook().sendMessage("Ошибка обработки. Обратись к администрации.").setEphemeral(true).queue();else e.reply("Ошибка обработки. Обратись к администрации.").setEphemeral(true).queue();System.err.println("[AlphaApplications] "+ex.getMessage());}
+ }
+
+ private void generateLink(SlashCommandInteractionEvent e)throws Exception{
+  if(!staff(e.getMember())){e.reply("Недостаточно прав.").setEphemeral(true).queue();return;}
+  String target=Objects.requireNonNull(e.getOption("target")).getAsUser().getId();
+  String code=Long.toString(java.security.ThreadLocalRandom.current().nextLong(100000,999999));
+  db.createLinkCode(code,target,System.currentTimeMillis()/1000+600);
+  e.getJDA().retrieveUserById(target).queue(user->user.openPrivateChannel().queue(ch->ch.sendMessage("Для подтверждения Minecraft-аккаунта зайди на сервер и введи /aalink "+code+". Код действует 10 минут.").queue(),err->e.getHook().sendMessage("Не удалось отправить ЛС пользователю.").setEphemeral(true).queue()));
+  e.reply("Код создан и отправляется пользователю в ЛС.").setEphemeral(true).queue();
+ }
+ private void decideApplication(SlashCommandInteractionEvent e,boolean accepted)throws SQLException{
+  if(!staff(e.getMember())){e.reply("Недостаточно прав.").setEphemeral(true).queue();return;}
+  long id=Objects.requireNonNull(e.getOption("id")).getAsLong();
+  String note=Objects.requireNonNull(e.getOption("note")).getAsString();
+  db.setApplicationReview(id,e.getUser().getId(),accepted?"ACCEPTED":"REJECTED",note);
+  db.audit(e.getUser().getId(),accepted?"APPLICATION_ACCEPTED":"APPLICATION_REJECTED",Long.toString(id),note);
+  e.reply("Заявка #"+id+" "+(accepted?"одобрена":"отклонена")+".").setEphemeral(true).queue();
  }
  private void apply(SlashCommandInteractionEvent e)throws SQLException{
   String kind=Objects.requireNonNull(e.getOption("type")).getAsString();
