@@ -15,7 +15,7 @@ public final class BotMain {
  Commands.slash("aaappeal","Подать апелляцию").addOptions(new OptionData(OptionType.INTEGER,"action_id","ID дисциплинарного действия",true),new OptionData(OptionType.STRING,"details","Текст апелляции",true)),
  Commands.slash("aacasehistory","История дисциплинарных действий").addOptions(new OptionData(OptionType.USER,"target","Игрок или сотрудник",true))
  ).queue();
- System.out.println("AlphaApplications bot started.");
+ new MinecraftRoleSyncWorker(dbPath,guildId,jda).start();\n System.out.println("AlphaApplications bot started.");
  }
  private static String required(Properties p,String key){String v=p.getProperty(key,"").trim();if(v.isEmpty()||v.startsWith("PUT_"))throw new IllegalStateException("Заполни "+key+" в config.yml");return v;}
 }
