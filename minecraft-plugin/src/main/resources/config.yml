@@ -1,0 +1,3 @@
+# Путь к той же SQLite-базе, что использует Discord-бот.
+database: "../shared/alphaapplications.db"
+sync-interval-seconds: 5
