@@ -1,80 +1,24 @@
 package ru.alphagrief.applications.paper;
-
-import net.luckperms.api.LuckPerms;
-import net.luckperms.api.node.Node;
-import org.bukkit.Bukkit;
-import org.bukkit.plugin.java.JavaPlugin;
-import java.nio.file.Path;
-import java.sql.*;
-import java.util.UUID;
-
+import net.luckperms.api.LuckPerms;import net.luckperms.api.node.Node;import org.bukkit.Bukkit;import org.bukkit.plugin.java.JavaPlugin;import java.nio.file.Path;import java.sql.*;import java.util.UUID;
 public final class AlphaApplicationsPlugin extends JavaPlugin {
-    private LuckPerms luckPerms;
-    private String dbUrl;
-
-    @Override public void onEnable() {
-        saveDefaultConfig();
-        if (Bukkit.getPluginManager().getPlugin("LuckPerms") == null) {
-            getLogger().severe("LuckPerms не найден! Плагин отключается.");
-            Bukkit.getPluginManager().disablePlugin(this); return;
-        }
-        luckPerms = Bukkit.getServicesManager().load(LuckPerms.class);
-        if (luckPerms == null) { getLogger().severe("Не удалось подключить LuckPerms API."); Bukkit.getPluginManager().disablePlugin(this); return; }
-        dbUrl = "jdbc:sqlite:" + Path.of(getConfig().getString("database")).toAbsolutePath();
-        try (Connection c = DriverManager.getConnection(dbUrl); Statement s = c.createStatement()) {
-            s.execute("PRAGMA journal_mode=WAL");
-            s.executeUpdate("CREATE TABLE IF NOT EXISTS role_mappings (discord_role_id TEXT PRIMARY KEY, luckperms_group TEXT NOT NULL)");
-            s.executeUpdate("CREATE TABLE IF NOT EXISTS sync_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, discord_user_id TEXT NOT NULL, discord_role_id TEXT NOT NULL, action TEXT NOT NULL, source TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch()), processed INTEGER NOT NULL DEFAULT 0)");
-            s.executeUpdate("CREATE TABLE IF NOT EXISTS player_links (discord_user_id TEXT PRIMARY KEY, minecraft_uuid TEXT NOT NULL)");
-        } catch (SQLException ex) { getLogger().severe("Ошибка БД: " + ex.getMessage()); Bukkit.getPluginManager().disablePlugin(this); return; }
-        long interval = Math.max(2, getConfig().getLong("sync-interval-seconds", 5));
-        Bukkit.getScheduler().runTaskTimerAsynchronously(this, this::processQueue, 40L, interval * 20L);
-        getCommand("alphaapplications").setExecutor((sender, command, label, args) -> {
-            sender.sendMessage("§6AlphaApplications §8» §7Синхронизация ролей настроена через Discord-админку.");
-            return true;
-        });
-        getLogger().info("AlphaApplications enabled.");
-    }
-
-    private void processQueue() {
-        try (Connection c = DriverManager.getConnection(dbUrl);
-             PreparedStatement q = c.prepareStatement("SELECT id,discord_user_id,discord_role_id,action FROM sync_queue WHERE processed=0 AND source='discord' ORDER BY id LIMIT 100");
-             ResultSet rs = q.executeQuery()) {
-            while (rs.next()) {
-                long id=rs.getLong("id"); String discordId=rs.getString("discord_user_id");
-                String roleId=rs.getString("discord_role_id"); String action=rs.getString("action");
-                String group = mapping(roleId);
-                if (group == null) { mark(c,id); continue; }
-                String uuid = linkedUuid(discordId);
-                if (uuid == null) { getLogger().warning("Нет привязки Discord/Minecraft для Discord ID " + discordId); mark(c,id); continue; }
-                Bukkit.getScheduler().runTask(this, () -> applyLuckPerms(uuid, group, action));
-                mark(c,id);
-            }
-        } catch (Exception ex) { getLogger().warning("Ошибка обработки очереди: " + ex.getMessage()); }
-    }
-    private String mapping(String roleId) throws SQLException {
-        try (Connection c=DriverManager.getConnection(dbUrl); PreparedStatement p=c.prepareStatement("SELECT luckperms_group FROM role_mappings WHERE discord_role_id=?")) {
-            p.setString(1,roleId); try(ResultSet r=p.executeQuery()){return r.next()?r.getString(1):null;}
-        }
-    }
-    private String linkedUuid(String discordId) throws SQLException {
-        try (Connection c=DriverManager.getConnection(dbUrl); PreparedStatement p=c.prepareStatement("SELECT minecraft_uuid FROM player_links WHERE discord_user_id=?")) {
-            p.setString(1,discordId); try(ResultSet r=p.executeQuery()){return r.next()?r.getString(1):null;}
-        }
-    }
-    private void applyLuckPerms(String uuidText, String groupName, String action) {
-        try {
-            UUID uuid=UUID.fromString(uuidText);
-            luckPerms.getUserManager().loadUser(uuid).thenAccept(user -> {
-                var group=luckPerms.getGroupManager().getGroup(groupName);
-                if(group==null){getLogger().warning("Группа LuckPerms не найдена: "+groupName);return;}
-                Node node=Node.builder("group."+groupName).build();
-                if(action.equalsIgnoreCase("ADD")) user.data().add(node); else user.data().remove(node);
-                luckPerms.getUserManager().saveUser(user);
-            });
-        } catch (Exception ex) { getLogger().warning("Не удалось изменить группу: "+ex.getMessage()); }
-    }
-    private void mark(Connection c,long id) throws SQLException {
-        try(PreparedStatement p=c.prepareStatement("UPDATE sync_queue SET processed=1 WHERE id=?")){p.setLong(1,id);p.executeUpdate();}
-    }
+ private LuckPerms luckPerms;private String dbUrl;
+ @Override public void onEnable(){saveDefaultConfig();if(Bukkit.getPluginManager().getPlugin("LuckPerms")==null){getLogger().severe("LuckPerms missing");Bukkit.getPluginManager().disablePlugin(this);return;}
+ luckPerms=Bukkit.getServicesManager().load(LuckPerms.class);if(luckPerms==null){getLogger().severe("LuckPerms API unavailable");Bukkit.getPluginManager().disablePlugin(this);return;}
+ dbUrl="jdbc:sqlite:"+Path.of(getConfig().getString("database")).toAbsolutePath();
+ try(Connection c=DriverManager.getConnection(dbUrl);Statement s=c.createStatement()){s.execute("PRAGMA journal_mode=WAL");s.executeUpdate("CREATE TABLE IF NOT EXISTS role_mappings(discord_role_id TEXT PRIMARY KEY,luckperms_group TEXT NOT NULL UNIQUE)");s.executeUpdate("CREATE TABLE IF NOT EXISTS sync_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,discord_user_id TEXT NOT NULL,discord_role_id TEXT NOT NULL,action TEXT NOT NULL,source TEXT NOT NULL,created_at INTEGER NOT NULL DEFAULT(unixepoch()),processed INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,last_error TEXT)");s.executeUpdate("CREATE TABLE IF NOT EXISTS player_links(discord_user_id TEXT PRIMARY KEY,minecraft_uuid TEXT UNIQUE NOT NULL,minecraft_name TEXT NOT NULL,verified_at INTEGER NOT NULL DEFAULT(unixepoch()))");s.executeUpdate("CREATE TABLE IF NOT EXISTS link_codes(code TEXT PRIMARY KEY,discord_user_id TEXT NOT NULL,expires_at INTEGER NOT NULL,consumed INTEGER NOT NULL DEFAULT 0)");}
+ catch(SQLException e){getLogger().severe("Database error: "+e.getMessage());Bukkit.getPluginManager().disablePlugin(this);return;}
+ getCommand("aalink").setExecutor(new AccountLinkCommand(this));
+ long ticks=Math.max(2,getConfig().getLong("sync-interval-seconds",5))*20L;
+ Bukkit.getScheduler().runTaskTimerAsynchronously(this,this::processQueue,40L,ticks);
+ getLogger().info("AlphaApplications enabled.");}
+ public String consumeLink(String code,UUID uuid,String name)throws SQLException{try(Connection c=DriverManager.getConnection(dbUrl)){c.setAutoCommit(false);try(PreparedStatement q=c.prepareStatement("SELECT discord_user_id FROM link_codes WHERE code=? AND consumed=0 AND expires_at>unixepoch()")){q.setString(1,code);try(ResultSet r=q.executeQuery()){if(!r.next()){c.rollback();return null;}String id=r.getString(1);try(PreparedStatement p=c.prepareStatement("INSERT INTO player_links(discord_user_id,minecraft_uuid,minecraft_name) VALUES(?,?,?) ON CONFLICT(discord_user_id) DO UPDATE SET minecraft_uuid=excluded.minecraft_uuid,minecraft_name=excluded.minecraft_name,verified_at=unixepoch()")){p.setString(1,id);p.setString(2,uuid.toString());p.setString(3,name);p.executeUpdate();}try(PreparedStatement u=c.prepareStatement("UPDATE link_codes SET consumed=1 WHERE code=?")){u.setString(1,code);u.executeUpdate();}c.commit();return id;}}catch(Exception e){c.rollback();throw e;}}}
+ private void processQueue(){try(Connection c=DriverManager.getConnection(dbUrl);PreparedStatement q=c.prepareStatement("SELECT id,discord_user_id,discord_role_id,action FROM sync_queue WHERE processed=0 AND source='discord' ORDER BY id LIMIT 50");ResultSet r=q.executeQuery()){
+ while(r.next()){long id=r.getLong(1);String discord=r.getString(2),role=r.getString(3),action=r.getString(4);String group=null,uuid=null;
+ try(PreparedStatement p=c.prepareStatement("SELECT luckperms_group FROM role_mappings WHERE discord_role_id=?")){p.setString(1,role);try(ResultSet x=p.executeQuery()){if(x.next())group=x.getString(1);}}
+ try(PreparedStatement p=c.prepareStatement("SELECT minecraft_uuid FROM player_links WHERE discord_user_id=?")){p.setString(1,discord);try(ResultSet x=p.executeQuery()){if(x.next())uuid=x.getString(1);}}
+ if(group==null||uuid==null){mark(c,id,"No mapping or verified account link");continue;}
+ final String g=group,u=uuid,a=action;Bukkit.getScheduler().runTask(this,()->applyGroup(u,g,a));mark(c,id,null);
+ }}catch(Exception e){getLogger().warning("Sync queue error: "+e.getMessage());}}
+ private void mark(Connection c,long id,String error)throws SQLException{try(PreparedStatement p=c.prepareStatement("UPDATE sync_queue SET processed=?,attempts=attempts+1,last_error=? WHERE id=?")){p.setInt(1,error==null?1:0);p.setString(2,error);p.setLong(3,id);p.executeUpdate();}}
+ private void applyGroup(String uuidText,String groupName,String action){try{UUID uuid=UUID.fromString(uuidText);var user=luckPerms.getUserManager().getUser(uuid);var load=user==null?luckPerms.getUserManager().loadUser(uuid):java.util.concurrent.CompletableFuture.completedFuture(user);load.thenAccept(u->{var group=luckPerms.getGroupManager().getGroup(groupName);if(group==null){getLogger().warning("Unknown LuckPerms group "+groupName);return;}Node node=Node.builder("group."+groupName).build();if(action.equals("ADD"))u.data().add(node);else u.data().remove(node);luckPerms.getUserManager().saveUser(u);});}catch(Exception e){getLogger().warning("LuckPerms sync error: "+e.getMessage());}}
 }
